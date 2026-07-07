@@ -359,4 +359,67 @@ const getTransactionHistory = async (req, res) => {
   }
 };
 
-module.exports = { deposit, withdraw, transfer, getTransactionHistory };
+/**
+ * @desc    List all transactions system-wide, with sender/recipient identity (Admin)
+ * @route   GET /api/transactions/admin
+ * @access  Private (Admin)
+ */
+const ALLOWED_TYPES = ['deposit', 'withdraw', 'transfer'];
+const ALLOWED_STATUSES = ['completed', 'failed', 'refunded', 'pending', 'processing'];
+
+const adminListTransactions = async (req, res) => {
+  const page = parseInt(req.query.page) || 1;
+  const limit = parseInt(req.query.limit) || 20;
+  const offset = (page - 1) * limit;
+  const { type, status } = req.query;
+
+  // Allowlist-validated before use; always bound as a parameterized value, never interpolated into SQL text.
+  const conditions = [];
+  const params = [];
+  if (ALLOWED_TYPES.includes(type)) {
+    params.push(type);
+    conditions.push(`t.type = $${params.length}`);
+  }
+  if (ALLOWED_STATUSES.includes(status)) {
+    params.push(status);
+    conditions.push(`t.status = $${params.length}`);
+  }
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  try {
+    const pool = getPool();
+
+    const countRes = await pool.query(`SELECT COUNT(*) FROM transactions t ${whereClause}`, params);
+    const total = parseInt(countRes.rows[0].count);
+
+    const txRes = await pool.query(
+      `SELECT t.id, t.type, t.amount, t.fee, t.status, t.reference, t.created_at,
+              t.sender_account_number, sender_user.email AS sender_email,
+              t.recipient_account_number, recipient_user.email AS recipient_email
+       FROM transactions t
+       LEFT JOIN accounts sender_acc ON sender_acc.account_number = t.sender_account_number
+       LEFT JOIN users sender_user ON sender_user.id = sender_acc.user_id
+       LEFT JOIN accounts recipient_acc ON recipient_acc.account_number = t.recipient_account_number
+       LEFT JOIN users recipient_user ON recipient_user.id = recipient_acc.user_id
+       ${whereClause}
+       ORDER BY t.created_at DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, offset]
+    );
+
+    res.status(200).json({
+      success: true,
+      data: txRes.rows.map((r) => ({
+        ...r,
+        amount: parseFloat(r.amount),
+        fee: parseFloat(r.fee),
+      })),
+      pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    });
+  } catch (error) {
+    console.error('[Admin:ListTransactions]', error);
+    res.status(500).json({ success: false, message: 'Error fetching transactions', error: 'INTERNAL_ERROR' });
+  }
+};
+
+module.exports = { deposit, withdraw, transfer, getTransactionHistory, adminListTransactions };

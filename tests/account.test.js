@@ -60,11 +60,11 @@ describe('Account Controller', () => {
   });
 
   describe('getAccountById', () => {
-    it('should return account details if found', async () => {
-      const req = mockRequest({ params: { id: 'acc-uuid' } });
+    it('should return account details if requested by the owner', async () => {
+      const req = mockRequest({ user: { id: 'user-uuid', role: 'user' }, params: { id: 'acc-uuid' } });
       const res = mockResponse();
 
-      const mockAccount = { id: 'acc-uuid', account_number: 'BMS-ECO-123', bank_name: 'ECOBANK' };
+      const mockAccount = { id: 'acc-uuid', user_id: 'user-uuid', account_number: 'BMS-ECO-123', bank_name: 'ECOBANK' };
       mockPool.query.mockResolvedValueOnce({ rowCount: 1, rows: [mockAccount] });
 
       await accountController.getAccountById(req, res);
@@ -73,8 +73,33 @@ describe('Account Controller', () => {
       expect(res.json).toHaveBeenCalledWith({ success: true, data: mockAccount });
     });
 
+    it('should allow an admin to view any account', async () => {
+      const req = mockRequest({ user: { id: 'admin-uuid', role: 'admin' }, params: { id: 'acc-uuid' } });
+      const res = mockResponse();
+
+      const mockAccount = { id: 'acc-uuid', user_id: 'other-user-uuid', account_number: 'BMS-ECO-123', bank_name: 'ECOBANK' };
+      mockPool.query.mockResolvedValueOnce({ rowCount: 1, rows: [mockAccount] });
+
+      await accountController.getAccountById(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('should return 403 if a non-owner, non-admin requests the account', async () => {
+      const req = mockRequest({ user: { id: 'stranger-uuid', role: 'user' }, params: { id: 'acc-uuid' } });
+      const res = mockResponse();
+
+      const mockAccount = { id: 'acc-uuid', user_id: 'other-user-uuid', account_number: 'BMS-ECO-123', bank_name: 'ECOBANK' };
+      mockPool.query.mockResolvedValueOnce({ rowCount: 1, rows: [mockAccount] });
+
+      await accountController.getAccountById(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({ success: false, message: 'Not authorized to view this account' });
+    });
+
     it('should return 404 if account not found', async () => {
-      const req = mockRequest({ params: { id: 'nonexistent-uuid' } });
+      const req = mockRequest({ user: { id: 'user-uuid', role: 'user' }, params: { id: 'nonexistent-uuid' } });
       const res = mockResponse();
 
       mockPool.query.mockResolvedValueOnce({ rowCount: 0, rows: [] });
@@ -86,7 +111,7 @@ describe('Account Controller', () => {
     });
 
     it('should return 500 on database error during fetch by ID', async () => {
-      const req = mockRequest({ params: { id: 'acc-uuid' } });
+      const req = mockRequest({ user: { id: 'user-uuid', role: 'user' }, params: { id: 'acc-uuid' } });
       const res = mockResponse();
 
       mockPool.query.mockRejectedValueOnce(new Error('Fetch by ID error'));
@@ -99,7 +124,7 @@ describe('Account Controller', () => {
   });
 
   describe('createAccount', () => {
-    it('should create an account for self successfully', async () => {
+    it('should create an account for self successfully, ignoring a client-supplied initial_balance', async () => {
       const req = mockRequest({
         user: { id: 'user-uuid', role: 'user' },
         body: { bank_id: 'bank-uuid', account_type: 'savings', initial_balance: 500 },
@@ -121,7 +146,7 @@ describe('Account Controller', () => {
         if (sql.includes('INSERT INTO accounts')) {
           return Promise.resolve({
             rowCount: 1,
-            rows: [{ id: 'new-acc-uuid', user_id: 'user-uuid', bank_id: 'bank-uuid', account_number: 'BMS-ECOBANK-12345678', balance: 500 }],
+            rows: [{ id: 'new-acc-uuid', user_id: 'user-uuid', bank_id: 'bank-uuid', account_number: 'BMS-ECOBANK-12345678', balance: params[4] }],
           });
         }
         return Promise.resolve({ rowCount: 0, rows: [] });
@@ -135,12 +160,42 @@ describe('Account Controller', () => {
         data: expect.objectContaining({
           id: 'new-acc-uuid',
           user_id: 'user-uuid',
-          balance: 500,
+          // A non-admin's requested initial_balance (500) must be ignored — forced to 0.
+          balance: 0,
         }),
       });
       expect(mockClient.query).toHaveBeenCalledWith('BEGIN');
       expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
       expect(mockClient.release).toHaveBeenCalled();
+    });
+
+    it('should let an admin set a non-zero initial_balance for their own account', async () => {
+      const req = mockRequest({
+        user: { id: 'admin-uuid', role: 'admin' },
+        body: { bank_id: 'bank-uuid', account_type: 'savings', initial_balance: 500 },
+      });
+      const res = mockResponse();
+
+      mockClient.query.mockImplementation((sql, params) => {
+        if (sql.includes('BEGIN') || sql.includes('COMMIT')) return Promise.resolve();
+        if (sql.includes('SELECT id FROM accounts')) return Promise.resolve({ rowCount: 0, rows: [] });
+        if (sql.includes('SELECT code FROM banks')) return Promise.resolve({ rowCount: 1, rows: [{ code: 'ECOBANK' }] });
+        if (sql.includes('INSERT INTO accounts')) {
+          return Promise.resolve({
+            rowCount: 1,
+            rows: [{ id: 'new-acc-uuid', user_id: 'admin-uuid', bank_id: 'bank-uuid', account_number: 'BMS-ECOBANK-12345678', balance: params[4] }],
+          });
+        }
+        return Promise.resolve({ rowCount: 0, rows: [] });
+      });
+
+      await accountController.createAccount(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith({
+        success: true,
+        data: expect.objectContaining({ balance: 500 }),
+      });
     });
 
     it('should allow admin to create an account for another user', async () => {

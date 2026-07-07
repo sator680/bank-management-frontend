@@ -6,7 +6,7 @@ const { getPool } = require('../config/database');
  * Register a new user (no bank account created at registration).
  */
 const register = async (req, res) => {
-  const { user_id, first_name, last_name, email, password, phone, role } = req.body;
+  const { user_id, first_name, last_name, email, password, phone } = req.body;
 
   try {
     const pool = getPool();
@@ -21,10 +21,12 @@ const register = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const password_hash = await bcrypt.hash(password, salt);
 
-    // Create user (no account number here)
+    // Create user (no account number here).
+    // Role is always 'user' — self-registration must never grant admin.
+    // Admin accounts are created via the admin-only POST /api/users endpoint.
     const newUser = await pool.query(
       'INSERT INTO users (user_id, first_name, last_name, email, password_hash, phone, role) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, user_id, email, first_name, last_name, phone, role',
-      [user_id, first_name, last_name, email, password_hash, phone, role || 'user']
+      [user_id, first_name, last_name, email, password_hash, phone, 'user']
     );
 
     res.status(201).json({
@@ -58,8 +60,8 @@ const login = async (req, res) => {
     }
 
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role }, 
-      process.env.JWT_SECRET || 'bms_super_secret_fallback_key', 
+      { id: user.id, email: user.email, role: user.role },
+      process.env.JWT_SECRET,
       { expiresIn: '24h' }
     );
 

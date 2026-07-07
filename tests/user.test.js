@@ -187,8 +187,8 @@ describe('User Controller', () => {
   });
 
   describe('getUserById', () => {
-    it('should return user details with accounts if found', async () => {
-      const req = mockRequest({ params: { id: 'user-uuid' } });
+    it('should return user details with accounts if requested by the owner', async () => {
+      const req = mockRequest({ user: { id: 'user-uuid', role: 'user' }, params: { id: 'user-uuid' } });
       const res = mockResponse();
 
       const mockUser = { id: 'user-uuid', user_id: 'user1', email: 'user1@example.com' };
@@ -218,8 +218,38 @@ describe('User Controller', () => {
       });
     });
 
+    it('should allow an admin to view any user', async () => {
+      const req = mockRequest({ user: { id: 'admin-uuid', role: 'admin' }, params: { id: 'user-uuid' } });
+      const res = mockResponse();
+
+      const mockUser = { id: 'user-uuid', user_id: 'user1', email: 'user1@example.com' };
+      mockPool.query.mockImplementation((sql) => {
+        if (sql.includes('FROM users')) return Promise.resolve({ rowCount: 1, rows: [mockUser] });
+        if (sql.includes('FROM accounts')) return Promise.resolve({ rowCount: 0, rows: [] });
+        return Promise.resolve({ rowCount: 0, rows: [] });
+      });
+
+      await userController.getUserById(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('should return 403 if a non-admin requests another user\'s profile', async () => {
+      const req = mockRequest({ user: { id: 'stranger-uuid', role: 'user' }, params: { id: 'user-uuid' } });
+      const res = mockResponse();
+
+      await userController.getUserById(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({
+        success: false,
+        message: 'Not authorized to view this user',
+      });
+      expect(mockPool.query).not.toHaveBeenCalled();
+    });
+
     it('should return 404 if user not found', async () => {
-      const req = mockRequest({ params: { id: 'nonexistent-uuid' } });
+      const req = mockRequest({ user: { id: 'user-uuid', role: 'user' }, params: { id: 'user-uuid' } });
       const res = mockResponse();
 
       mockPool.query.mockResolvedValueOnce({ rowCount: 0, rows: [] });
@@ -234,7 +264,7 @@ describe('User Controller', () => {
     });
 
     it('should return 500 on database error', async () => {
-      const req = mockRequest({ params: { id: 'user-uuid' } });
+      const req = mockRequest({ user: { id: 'user-uuid', role: 'user' }, params: { id: 'user-uuid' } });
       const res = mockResponse();
 
       mockPool.query.mockRejectedValueOnce(new Error('Database error'));

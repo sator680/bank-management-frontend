@@ -17,6 +17,13 @@ const accountRoutes = require('./src/routes/accountRoutes');
 const bankRoutes = require('./src/routes/bankRoutes');
 const camerpayRoutes = require('./src/routes/camerpayRoutes');
 
+// ─── Required Environment Variables ──────────────────────────────────────────
+if (process.env.NODE_ENV !== 'test' && !process.env.JWT_SECRET) {
+  console.error('[FATAL] JWT_SECRET is not set. Refusing to start with an insecure default.');
+  console.error('        Generate one with `openssl rand -hex 32` and set it in your .env file.');
+  process.exit(1);
+}
+
 const app = express();
 app.set('trust proxy', 1); // Trust first proxy (Render, Heroku, etc.) to fix express-rate-limit IP issues
 

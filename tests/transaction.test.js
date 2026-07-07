@@ -450,4 +450,97 @@ describe('Transaction Controller', () => {
       }));
     });
   });
+
+  describe('adminListTransactions', () => {
+    it('should return all transactions with sender/recipient identity and pagination', async () => {
+      const req = mockRequest({ user: { id: 'admin-uuid', role: 'admin' }, query: { page: '1', limit: '20' } });
+      const res = mockResponse();
+
+      mockPool.query.mockImplementation((sql) => {
+        if (sql.includes('SELECT COUNT(*) FROM transactions')) {
+          return Promise.resolve({ rows: [{ count: '2' }] });
+        }
+        if (sql.includes('FROM transactions t')) {
+          return Promise.resolve({
+            rows: [
+              {
+                id: 'tx-1',
+                type: 'transfer',
+                amount: '5000.00',
+                fee: '0.00',
+                status: 'completed',
+                reference: 'Test',
+                created_at: '2026-01-01',
+                sender_account_number: 'BMS-ECO-1',
+                sender_email: 'alice@example.com',
+                recipient_account_number: 'BMS-ECO-2',
+                recipient_email: 'bob@example.com',
+              },
+            ],
+          });
+        }
+        return Promise.resolve({ rowCount: 0, rows: [] });
+      });
+
+      await transactionController.adminListTransactions(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({
+        success: true,
+        data: [expect.objectContaining({ id: 'tx-1', amount: 5000, fee: 0, sender_email: 'alice@example.com' })],
+        pagination: { total: 2, page: 1, limit: 20, totalPages: 1 },
+      });
+    });
+
+    it('should apply a validated type filter as a parameterized condition', async () => {
+      const req = mockRequest({ user: { id: 'admin-uuid', role: 'admin' }, query: { type: 'deposit' } });
+      const res = mockResponse();
+
+      mockPool.query.mockImplementation((sql, params) => {
+        if (sql.includes('SELECT COUNT(*) FROM transactions')) {
+          expect(sql).toContain('t.type = $1');
+          expect(params).toEqual(['deposit']);
+          return Promise.resolve({ rows: [{ count: '0' }] });
+        }
+        return Promise.resolve({ rowCount: 0, rows: [] });
+      });
+
+      await transactionController.adminListTransactions(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ success: true, data: [] })
+      );
+    });
+
+    it('should ignore an invalid type/status filter rather than break the query', async () => {
+      const req = mockRequest({ user: { id: 'admin-uuid', role: 'admin' }, query: { type: 'not-a-real-type' } });
+      const res = mockResponse();
+
+      mockPool.query.mockImplementation((sql, params) => {
+        if (sql.includes('SELECT COUNT(*) FROM transactions')) {
+          expect(sql).not.toContain('WHERE');
+          expect(params).toEqual([]);
+          return Promise.resolve({ rows: [{ count: '0' }] });
+        }
+        return Promise.resolve({ rowCount: 0, rows: [] });
+      });
+
+      await transactionController.adminListTransactions(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('should return 500 on database error', async () => {
+      const req = mockRequest({ user: { id: 'admin-uuid', role: 'admin' }, query: {} });
+      const res = mockResponse();
+
+      mockPool.query.mockRejectedValueOnce(new Error('DB down'));
+
+      await transactionController.adminListTransactions(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, error: 'INTERNAL_ERROR' }));
+    });
+  });
 });

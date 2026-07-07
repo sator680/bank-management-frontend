@@ -59,6 +59,10 @@ const getAllUsers = async (req, res) => {
  */
 const getUserById = async (req, res) => {
   try {
+    if (req.user.role !== 'admin' && req.user.id !== req.params.id) {
+      return res.status(403).json({ success: false, message: 'Not authorized to view this user' });
+    }
+
     const pool = getPool();
     const userRes = await pool.query('SELECT id, user_id, first_name, last_name, email, phone, address, role, status, created_at FROM users WHERE id = $1', [req.params.id]);
 

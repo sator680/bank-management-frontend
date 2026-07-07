@@ -4,6 +4,9 @@ module.exports = defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    env: {
+      JWT_SECRET: 'vitest-only-secret-not-for-production',
+    },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary', 'html'],

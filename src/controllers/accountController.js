@@ -38,7 +38,13 @@ const getAccountById = async (req, res) => {
       [req.params.id]
     );
     if (result.rowCount === 0) return res.status(404).json({ success: false, message: 'Account not found' });
-    res.status(200).json({ success: true, data: result.rows[0] });
+
+    const account = result.rows[0];
+    if (req.user.role !== 'admin' && account.user_id !== req.user.id) {
+      return res.status(403).json({ success: false, message: 'Not authorized to view this account' });
+    }
+
+    res.status(200).json({ success: true, data: account });
   } catch (error) {
     res.status(500).json({ success: false, message: 'Error fetching account' });
   }
@@ -61,6 +67,9 @@ const createAccount = async (req, res) => {
   }
 
   if (!bank_id) return res.status(400).json({ success: false, message: 'bank_id is required' });
+
+  // Only admins may set a non-zero initial balance; self-service accounts always start at 0.
+  const openingBalance = req.user.role === 'admin' ? (initial_balance || 0) : 0;
 
   const pool = getPool();
   const client = await pool.connect();
@@ -87,7 +96,7 @@ const createAccount = async (req, res) => {
     const result = await client.query(
       `INSERT INTO accounts (user_id, bank_id, account_number, account_type, balance) 
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [targetUserId, bank_id, accountNumber, account_type || 'savings', initial_balance || 0]
+      [targetUserId, bank_id, accountNumber, account_type || 'savings', openingBalance]
     );
 
     await client.query('COMMIT');

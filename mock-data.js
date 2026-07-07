@@ -21,11 +21,15 @@
 // ─────────────────────────────────────────────────────────────
 // 1.  AUTH — REGISTER  POST /api/auth/register
 //     Each entry can be sent as the request body directly.
+//     NOTE: /api/auth/register always forces role='user' server-side —
+//     any 'role' field in the payload is ignored. To create an admin,
+//     use the admin-only POST /api/users endpoint (see addUserPayloads)
+//     or the seed.js script.
 // ─────────────────────────────────────────────────────────────
 const registerPayloads = [
   // ── VALID REGISTRATIONS ──────────────────────────────────
   {
-    label: "01 – Admin user (Melvis)",
+    label: "01 – Regular user (Melvis)",
     payload: {
       user_id: "admin_melvis",
       first_name: "Melvis",
@@ -33,7 +37,6 @@ const registerPayloads = [
       email: "admin.melvis@bms.com",
       password: "Admin@BMS2024!",
       phone: "+237690000001",
-      role: "admin",
     },
   },
   {

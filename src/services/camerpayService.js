@@ -133,20 +133,27 @@ const camerpayService = {
   },
 
   /**
-   * Verify webhook signature from CamerPay
+   * Verify webhook signature from CamerPay.
+   * Fails closed: without a configured secret or a well-formed signature,
+   * the webhook is rejected rather than silently accepted.
    */
   verifyWebhookSignature: (rawBody, signature) => {
-    if (!CAMERPAY_WEBHOOK_SECRET) return true;
+    if (!CAMERPAY_WEBHOOK_SECRET) {
+      console.error('[CamerPay] CAMERPAY_WEBHOOK_SECRET is not set — rejecting webhook.');
+      return false;
+    }
+    if (!signature) return false;
 
     const expected = crypto
       .createHmac('sha256', CAMERPAY_WEBHOOK_SECRET)
       .update(rawBody)
       .digest('hex');
 
-    return crypto.timingSafeEqual(
-      Buffer.from(signature || ''),
-      Buffer.from(expected)
-    );
+    const signatureBuf = Buffer.from(signature);
+    const expectedBuf = Buffer.from(expected);
+    if (signatureBuf.length !== expectedBuf.length) return false;
+
+    return crypto.timingSafeEqual(signatureBuf, expectedBuf);
   },
 };
 

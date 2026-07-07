@@ -1,6 +1,6 @@
 const express = require('express');
-const { deposit, withdraw, transfer, getTransactionHistory } = require('../controllers/transactionController');
-const { protect } = require('../middleware/authMiddleware');
+const { deposit, withdraw, transfer, getTransactionHistory, adminListTransactions } = require('../controllers/transactionController');
+const { protect, admin } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
@@ -78,6 +78,41 @@ router.post('/withdraw', withdraw);
  *         description: Recipient account not found
  */
 router.post('/transfer', transfer);
+
+/**
+ * @swagger
+ * /api/transactions/admin:
+ *   get:
+ *     summary: List all transactions system-wide, with sender/recipient identity (Admin only)
+ *     tags: [Transactions]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 20
+ *       - in: query
+ *         name: type
+ *         schema:
+ *           type: string
+ *           enum: [deposit, withdraw, transfer]
+ *       - in: query
+ *         name: status
+ *         schema:
+ *           type: string
+ *           enum: [completed, failed, refunded, pending, processing]
+ *     responses:
+ *       200:
+ *         description: List of all transactions
+ */
+router.get('/admin', admin, adminListTransactions);
 
 /**
  * @swagger
